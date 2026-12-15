@@ -261,6 +261,8 @@ export function buildPlan(learn, files, opt) {
     }
   }
 
+  splitShipping(out, learn);
+
   // 입력 영역 용량 초과분은 보류
   for (const ch of CHANNELS) {
     const tab = learn.tabs[ch];
@@ -285,6 +287,29 @@ export function buildPlan(learn, files, opt) {
   out.unread = out.fileStats.filter(x => ['unclassified', 'held-file'].includes(x.status)).map(x => ({ name: x.name, status: x.status, note: x.note }));
   out.review = out.holds.length > 0 || out.unread.length > 0;
   return out;
+}
+
+// 합포장 주문의 배송비 분리: 같은 구매처·주소 행들의 실결제 합(주문 단위로 한 번씩)이 기준 이하이면
+// 상품가에 배송비가 포함된 것이므로 그룹의 첫 줄 판매가에서 배송비를 빼 '배송비' 열에 적는다.
+function splitShipping(out, learn) {
+  const rule = SETTINGS.shipRule;
+  if (!rule || !learn.tabs.온라인?.cols?.has('배송비')) { if (rule && out.rows.온라인.length) out.warnings.push('온라인 탭에 배송비 열이 없어 배송비를 분리하지 않음'); return; }
+  const key = r => [r.구매처, squash(r.주소)].join('|'); // 주소가 같으면 합포(수취인이 달라도). 구매처가 다르면 별도 결제라 묶지 않는다
+  const groups = new Map();
+  for (const r of out.rows.온라인) (groups.get(key(r)) || groups.set(key(r), []).get(key(r))).push(r);
+  let n = 0;
+  for (const list of groups.values()) {
+    if (list.some(r => r._event || r.판매가 == null)) continue; // 행사가 입력 행·판매가 불명 행은 건드리지 않는다
+    const srcs = new Map();
+    for (const r of list) srcs.set(`${r._src.file}|${r._src.row}`, (srcs.get(`${r._src.file}|${r._src.row}`) || 0) + r.판매가);
+    const total = [...srcs.values()].reduce((a, b) => a + b, 0);
+    if (!(total > 0 && total <= rule.threshold)) continue;
+    const first = list[0];
+    if (!(first.판매가 > rule.fee)) { out.warnings.push(`배송비 분리 불가(판매가 ${first.판매가}원 ≤ 배송비 ${rule.fee}원): ${first._src.file} ${first._src.row}행`); continue; }
+    first.판매가 -= rule.fee; first.배송비 = rule.fee; n++;
+    first._notes.push(`합포 주문 합계 ${total}원 ≤ ${rule.threshold}원 → 상품가에 포함된 배송비 ${rule.fee}원 분리(상품금액 ${first.판매가}원)`);
+  }
+  if (n) out.warnings.push(`배송비 분리: 온라인 ${n}건(합포 합계 ${rule.threshold}원 이하 → ${rule.fee}원)`);
 }
 
 function summarize(out, learn) {

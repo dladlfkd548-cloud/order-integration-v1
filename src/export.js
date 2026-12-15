@@ -26,7 +26,7 @@ function rowSpec(tab, ch, row, r) {
   const K = `${L('수량')}${r}`, O = `${L('판매가')}${r}`, Nn = `${L('정산가')}${r}`;
   F('수량(알)', `${K}*${row.units}`, row.수량 * row.units);
   if (ch === '온라인') {
-    N('판매가', row.판매가);
+    N('판매가', row.판매가); N('배송비', row.배송비);
     const settle = row.판매가 == null ? null : row.판매가 * (1 - row.fee);
     F('정산가', `${O}*${+(1 - row.fee).toFixed(4)}`, settle);
     if (row.판매가 != null) { F('단가', `${O}/${K}`, row.판매가 / row.수량); F('수수료율', `(${O}-${Nn})/${O}`, row.판매가 ? (row.판매가 - settle) / row.판매가 : 0); }

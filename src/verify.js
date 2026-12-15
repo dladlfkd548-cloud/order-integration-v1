@@ -206,7 +206,7 @@ export async function verifyBundle({ learn, plan, files, bytes, opt = {} }) {
       continue;
     }
     const sib = src.orderNo ? ordRows.get(`${fileName}|${src.orderNo}`) : null;
-    const multi = sib && sib.length > 1 && new Set(sib.map(r => r.pay)).size === 1 && src.pay > 0 && sib.every(r => r.gross > 0);
+    const multi = sib && sib.length > 1 && !sib.every(r => r.preSplit) && new Set(sib.map(r => r.pay)).size === 1 && src.pay > 0 && sib.every(r => r.gross > 0);
     const sum = list.reduce((a, x) => a + (x.o.num.판매가 ?? 0), 0);
     if (multi) {
       // 품목별 몫은 개당 판매가 이력 또는 상품구매금액 비율로 정해지므로 값 자체를 재계산하지 않고,

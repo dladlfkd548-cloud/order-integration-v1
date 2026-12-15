@@ -81,6 +81,11 @@ await t('구매자리스트형(구매수량·수취인명·수취인주소·옵�
   eq([p.rows[0].courier, p.rows[0].invoice], ['롯데택배', '000000000001'], '헤더 밖 송장 읽음(이중 발송 방지)');
   ok(p.rows[0].warnings.some(x => /헤더 없는 열/.test(x)), '경고'); eq([p.rows[1].courier, p.rows[1].invoice], ['', '']);
 });
+await t('카페24 주문서를 XLSX로 저장한 파일도 카페24로 인식(날짜 셀·숫자 우편번호)', async () => {
+  const f = 'examples/가상_카페24.xlsx';
+  const p = await readInput({ name: path.basename(f), bytes: new Uint8Array(fs.readFileSync(path.join(here, '..', f))) }, { yearRef: 2026 });
+  eq(p.kind, 'cafe24'); eq(p.rows.length, 1); eq([p.rows[0].qty, p.rows[0].zip, p.rows[0].route], [1, '01234', '스마트스토어']); ok(p.rows[0].date > 40000, '결제일 읽음');
+});
 await t('파일 점검: 깨끗한 파일은 통과, 문제 파일은 빠진 행·중복·수량 이상을 행 번호로 알림', async () => {
   const rd = async f => readInput({ name: path.basename(f), bytes: new Uint8Array(fs.readFileSync(path.join(here, '..', f))) }, { yearRef: 2026 });
   const ok1 = await rd('examples/가상미드밀_발주서_261209.xlsx'); eq(ok1.check.items.length, 0, '정상 파일은 지적 없음'); eq(ok1.check.read, 3);

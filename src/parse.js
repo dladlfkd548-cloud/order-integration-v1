@@ -108,7 +108,7 @@ function parseCafe24(out, grid, h) {
     const name = unEsc(txt(get(row, 'name')));
     if (!name && !txt(get(row, 'orderNo'))) continue;
     const pay = num(get(row, 'pay')), gross = num(get(row, 'gross'));
-    const paid = parseDateText(txt(get(row, 'paidAt')));
+    const paid = dateOf(get(row, 'paidAt'), out.yearRef);
     out.rows.push({
       src: { row: r }, orderNo: txt(get(row, 'orderNo')), itemNo: txt(get(row, 'itemNo')), date: paid,
       route: txt(get(row, 'route')), name, option: unEsc(txt(get(row, 'option'))), qty: num(get(row, 'qty')),
@@ -162,6 +162,9 @@ async function readXlsxFile(out, bytes, ctx) {
       return set.has(sq('보내는사람(지정)')) && (set.has(sq('운임구분')) || set.has(sq('상품상세1')) || set.has(sq('수량(A타입)')));
     });
     if (sample) { found.push({ sh, grid, kind: 'invoice-sample', h: { row: sample[0], names: [], map: {} } }); continue; }
+    // 카페24 주문서를 CSV 대신 XLSX로 저장한 파일(열 이름이 카페24 양식과 같음)
+    const c24 = findHeader(grid, 'cafe24');
+    if (c24) { found.push({ sh, grid, kind: 'cafe24', h: c24 }); continue; }
     const probe = kind => ({ kind, h: findHeader(grid, kind) });
     // 우선순위: 송장 샘플 → 통일 상품명 템플릿 → 공급사 포맷 → 롯데(지정송하인) 포맷
     const t = probe('template');
@@ -184,6 +187,12 @@ async function readXlsxFile(out, bytes, ctx) {
   if (found.some(f => f.kind === 'invoice-sample')) {
     out.kind = 'invoice-sample';
     out.sender = senderFromSample(found.find(f => f.kind === 'invoice-sample'));
+    return out;
+  }
+  if (found.every(f => f.kind === 'cafe24')) {
+    out.kind = 'cafe24';
+    for (const f of found) { const sub = { rows: [] }; parseCafe24(sub, f.grid, f.h); for (const r of sub.rows) { r.src = { sheet: f.sh.name, row: r.src.row }; out.rows.push(r); } }
+    out.rowCount = out.rows.length; out.check = fileCheck(out);
     return out;
   }
   const kinds = new Set(found.map(f => f.kind));

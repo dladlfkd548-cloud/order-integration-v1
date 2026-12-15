@@ -43,7 +43,7 @@ const state = {
   base: null, learn: null, learnError: null,
   files: [], plan: null,
   decisions: { vendor: {}, manual: {}, accept: {}, skipFile: {}, excludeRow: {}, fix: {}, newItems: {}, multi: {}, dbEdit: { vendor: {}, online: {}, fee: {} }, promo: [] },
-  slots: {}, newDraft: null, editing: null, openDb: new Set(),
+  slots: {}, multiInfo: {}, newDraft: null, editing: null, openDb: new Set(),
   outDate: toSerial(today.getFullYear(), today.getMonth() + 1, today.getDate()),
   weekOverride: null,
   sender: { name: SETTINGS.senderName, phone: '', zip: '', addr: '' },
@@ -449,25 +449,47 @@ function compBox(x) {
   const slots = state.slots[x.id] ??= (comps.length ? comps : [{}, {}]).map(() => ({ key: '', mult: 1 }));
   const cat = [...catalogFor(x), ...newEntries()];
   const bulk = /벌크/.test(x.item || '');
-  const rerender = () => render();
+  const same = state.plan.holds.filter(y => y.kind === 'row' && y.id !== x.id && y.channel === x.channel && y.item === x.item && (y.option || '') === (x.option || '') && !state.decisions.multi[y.id]);
+  const applyAll = state.applySame !== false;
+  // 모든 칸을 고르면 자동 적용 → 이 보류는 목록에서 사라지고 '완료' 카드로 옮겨진다
+  const apply = () => {
+    if (!multiReady(slots)) return false;
+    const targets = [x, ...(applyAll ? same : [])];
+    for (const t of targets) {
+      state.decisions.multi[t.id] = slots.map(sl => ({ key: sl.key, mult: sl.mult }));
+      state.multiInfo[t.id] = { file: t.file, where: `${t.src?.sheet ? t.src.sheet + ' ' : ''}${t.src?.row ?? ''}행`, item: t.item, text: slots.map(sl => `${cat.find(e => e.key === sl.key)?.detail || sl.key}${sl.mult > 1 ? '×' + sl.mult : ''}`).join(' + ') };
+    }
+    log(`구성 직접 지정 ${slots.length}품목 적용 — ${targets.length}건 보류 해소`);
+    rebuild(); render(); return true;
+  };
+  const rerender = () => { if (!apply()) render(); };
   const rows = slots.map((sl, i) => {
     const sel = h('select', { 'aria-label': `구성 ${i + 1} 품목`, onchange: e => { sl.key = e.target.value; rerender(); } },
       h('option', { value: '' }, '품목 고르기…'), ...cat.map(e => h('option', { value: e.key, selected: e.key === sl.key }, `${e._new ? '🆕 ' : ''}${e.detail}`)));
     const mult = h('input', { type: 'number', min: '1', step: '1', value: String(sl.mult), 'aria-label': `구성 ${i + 1} 배수`, onchange: e => { sl.mult = Math.max(1, Math.round(+e.target.value || 1)); rerender(); } });
-    const draft = state.newDraft?.id === x.id && state.newDraft.slot === i ? newItemForm(x, i, slots) : null;
+    const draft = state.newDraft?.id === x.id && state.newDraft.slot === i ? newItemForm(x, i, slots, rerender) : null;
     return h('div', { class: 'compslot' }, h('b', {}, `칸 ${i + 1}`), comps[i] ? h('span', { class: 'muted' }, ` (${comps[i].text})`) : null, ' ', sel, ' ', h('span', { class: 'muted' }, '× '), mult,
       ' ', h('button', { class: 'ghost', onclick: () => { state.newDraft = { id: x.id, slot: i, ...suggestItem(comps[i] || { name: '' }, { bulk, known: cat }) }; rerender(); } }, '➕ 목록에 없는 새 품목 추가'), draft);
   });
-  const ready = multiReady(slots);
-  return h('details', { open: true, class: 'fixbox' }, h('summary', {}, h('b', {}, `🧩 구성 나누기: ${slots.length}칸에 품목을 하나씩 고르세요`)),
-    h('div', { class: 'muted' }, '각 칸이 발주통합의 한 줄이 돼요. "× 숫자"는 주문 수량에 곱하는 개수예요(대부분 1).'), ...rows,
+  const chosen = slots.filter(sl => sl.key).length;
+  return h('details', { open: true, class: 'fixbox' }, h('summary', {}, h('b', {}, `🧩 구성 나누기: ${slots.length}칸에 품목을 하나씩 고르세요`), h('span', { class: `tag ${chosen === slots.length ? 'ok' : 'warn'}` }, ` ${chosen}/${slots.length}칸 선택`)),
+    h('div', { class: 'muted' }, '각 칸이 발주통합의 한 줄이 돼요. "× 숫자"는 주문 수량에 곱하는 개수예요(대부분 1, 바꾸려면 품목을 고르기 전에 먼저 입력). 모든 칸을 고르면 자동으로 적용되고 이 보류는 사라져요.'),
+    same.length ? h('label', { class: 'muted' }, h('input', { type: 'checkbox', checked: applyAll, onchange: e => { state.applySame = e.target.checked; render(); } }), ` 상품·옵션이 같은 다른 보류 ${same.length}건에도 함께 적용`) : null,
+    ...rows,
     h('div', { class: 'row' },
-      h('button', { class: 'ghost', onclick: () => { slots.push({ key: '', mult: 1 }); rerender(); } }, '칸 추가'),
-      slots.length > 2 ? h('button', { class: 'ghost', onclick: () => { slots.pop(); rerender(); } }, '칸 삭제') : null,
-      h('button', { disabled: !ready, onclick: () => { state.decisions.multi[x.id] = slots.map(sl => ({ key: sl.key, mult: sl.mult })); log(`구성 직접 지정 ${slots.length}품목 적용`); rebuild(); render(); } }, ready ? '구성 적용' : '모든 칸을 고르면 적용할 수 있어요')));
+      h('button', { class: 'ghost', onclick: () => { slots.push({ key: '', mult: 1 }); render(); } }, '칸 추가'),
+      slots.length > 2 ? h('button', { class: 'ghost', onclick: () => { slots.pop(); rerender(); } }, '칸 삭제') : null));
 }
 
-function newItemForm(x, slot, slots) {
+// 구성 지정이 끝나 보류에서 빠진 건 목록(확인·되돌리기)
+function multiDoneCard() {
+  const ids = Object.keys(state.decisions.multi).filter(id => state.multiInfo[id]);
+  if (!ids.length) return null;
+  return h('div', { class: 'card' }, h('h3', {}, `✅ 구성 지정 완료 ${ids.length}건 — 보류에서 빠졌어요`),
+    h('ul', {}, ids.map(id => { const m = state.multiInfo[id]; return h('li', {}, `${m.file} ${m.where}: ${m.text} `, h('button', { class: 'ghost', onclick: () => { delete state.decisions.multi[id]; delete state.multiInfo[id]; log('구성 지정 되돌림'); rebuild(); render(); } }, '되돌리기')); })));
+}
+
+function newItemForm(x, slot, slots, done) {
   const d = state.newDraft;
   const f = {
     sans: h('input', { type: 'text', value: d.sans, size: 16, 'aria-label': '상세상품명' }),
@@ -484,7 +506,7 @@ function newItemForm(x, slot, slots) {
       const c = checkNewItem({ sans: f.sans.value, product: f.product.value, units: f.units.value, price: f.price.value }, allKeys());
       if (!c.ok) { msg.textContent = c.msg; msg.className = 'note bad'; return; }
       state.decisions.newItems[c.item.key] = c.item; slots[slot].key = c.item.key; state.newDraft = null;
-      log(`신규 품목 추가: ${c.item.sans}`); render();
+      log(`신규 품목 추가: ${c.item.sans}`); (done || render)();
     } }, '추가하고 이 칸에 넣기'), ' ', h('button', { class: 'ghost', onclick: () => { state.newDraft = null; render(); } }, '취소'));
 }
 
@@ -511,7 +533,8 @@ function paneHolds(pane) {
     h('p', { class: 'muted' }, '세트·사은품·복수 품목·입수 충돌·이력 없는 품목은 자동 변환하지 않습니다. 직접 지정하거나 제안을 승인하면 즉시 반영됩니다.')));
   const fc = fixedCard(); if (fc) pane.append(fc);
   const nc = newItemsCard(); if (nc) pane.append(nc);
-  if (!P.holds.length) { pane.append(h('div', { class: 'note ok' }, '보류 건이 없습니다. 발주통합을 만들 수 있습니다.')); pane.append(h('button', { onclick: () => { state.step = 'export'; render(); } }, '다음: 발주통합 만들기')); return; }
+  const mc = multiDoneCard(); if (mc) pane.append(mc);
+  if (!P.holds.length) { pane.append(h('div', { class: 'note ok' }, '✅ 보류 처리 완료 — 보류 건이 없습니다. 발주통합을 만들 수 있습니다.')); pane.append(h('button', { onclick: () => { state.step = 'export'; render(); } }, '다음: 발주통합 만들기')); return; }
   const rows = P.holds.map(x => {
     const act = h('td', {});
     if (x.kind === 'row' && state.learn) {

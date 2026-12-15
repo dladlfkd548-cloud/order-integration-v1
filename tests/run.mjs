@@ -98,6 +98,10 @@ await t('배송비 분리: 같은 주소 합포 합계 30,000원 이하면 첫 �
   const lo = await mk(12000);
   eq(lo.rows.온라인.map(r => [r.판매가, r.배송비 ?? null]), [[9000, 3000], [12000, null]]);
   ok(lo.rows.온라인[0]._notes.some(x => /배송비 3000원 분리/.test(x)), '근거 기록');
+  const diff = await readInput(load('가상_카페24_미리나눔.xlsx'), { yearRef: 2026 }); diff.rows.forEach(r => { r.pay = 12000; }); diff.rows[1].recipient = '가상수령인B';
+  eq(buildPlan(learn, [diff], { outDate: OUT_DATE }).rows.온라인.map(r => [r.판매가, r.배송비 ?? null]), [[9000, 3000], [12000, null]], '수취인이 달라도 주소가 같으면 합포');
+  const other = await readInput(load('가상_카페24_미리나눔.xlsx'), { yearRef: 2026 }); other.rows.forEach(r => { r.pay = 12000; }); other.rows[1].addr = '가상시 다른구 다른로 9';
+  eq(buildPlan(learn, [other], { outDate: OUT_DATE }).rows.온라인.map(r => [r.판매가, r.배송비 ?? null]), [[9000, 3000], [9000, 3000]], '주소가 다르면 각각 판단');
   const hi = await mk(23900);
   eq(hi.rows.온라인.map(r => [r.판매가, r.배송비 ?? null]), [[23900, null], [23900, null]]);
 });

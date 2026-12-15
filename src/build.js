@@ -289,12 +289,12 @@ export function buildPlan(learn, files, opt) {
   return out;
 }
 
-// 합포장 주문의 배송비 분리: 같은 구매처·수취인·주소 행들의 실결제 합(주문 단위로 한 번씩)이 기준 이하이면
+// 합포장 주문의 배송비 분리: 같은 구매처·주소 행들의 실결제 합(주문 단위로 한 번씩)이 기준 이하이면
 // 상품가에 배송비가 포함된 것이므로 그룹의 첫 줄 판매가에서 배송비를 빼 '배송비' 열에 적는다.
 function splitShipping(out, learn) {
   const rule = SETTINGS.shipRule;
   if (!rule || !learn.tabs.온라인?.cols?.has('배송비')) { if (rule && out.rows.온라인.length) out.warnings.push('온라인 탭에 배송비 열이 없어 배송비를 분리하지 않음'); return; }
-  const key = r => [r.구매처, squash(r.수취인명), squash(r.주소)].join('|');
+  const key = r => [r.구매처, squash(r.주소)].join('|'); // 주소가 같으면 합포(수취인이 달라도). 구매처가 다르면 별도 결제라 묶지 않는다
   const groups = new Map();
   for (const r of out.rows.온라인) (groups.get(key(r)) || groups.set(key(r), []).get(key(r))).push(r);
   let n = 0;

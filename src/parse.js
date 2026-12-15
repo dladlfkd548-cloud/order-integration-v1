@@ -31,10 +31,10 @@ const ALIAS = {
     zip: ['수령인우편번호'], addr: ['수령인주소(전체)'], memo: ['배송메시지'], orderNo: ['주문번호'], itemNo: ['품목별주문번호'],
   },
   supply: {
-    date: ['발주서업로드일자', '주문일'], name: ['상품명', '품명'], option: ['고객선택옵션', '상품옵션(확인필수)', '옵션'], qty: ['주문수량'],
-    price: ['매입가'], ship: ['공급사배송비'], recipient: ['수령인명', '받는고객'], phone: ['수령인연락처', '받는핸드폰'], zip: ['우편번호'], addr: ['주소', '받는주소'],
-    memo: ['배송시요청사항'], orderNo: ['주문번호'], itemNo: ['주문상품고유번호'], gift: ['사은품'], giftQty: ['사은품수량'], extra: ['추가구성상품'],
-    courier: ['택배사**'], invoice: ['배송번호'],
+    date: ['발주서업로드일자', '주문일'], name: ['상품명', '품명'], option: ['고객선택옵션', '상품옵션(확인필수)', '옵션', '옵션명'], qty: ['주문수량', '구매수량'],
+    price: ['매입가'], ship: ['공급사배송비'], recipient: ['수령인명', '받는고객', '수취인명'], phone: ['수령인연락처', '받는핸드폰', '수취인연락처'], zip: ['우편번호', '수취인우편번호'], addr: ['주소', '받는주소', '수취인주소'],
+    memo: ['배송시요청사항', '배송요청메모'], orderNo: ['주문번호'], itemNo: ['주문상품고유번호'], gift: ['사은품'], giftQty: ['사은품수량'], extra: ['추가구성상품'],
+    courier: ['택배사**', '택배사'], invoice: ['배송번호', '운송장번호'],
   },
   template: {
     no: ['번호'], orderNo: ['주문번호'], date: ['주문일'], name: ['통일상품명'], qty: ['수량'], units: ['입수'], price: ['정산단가(원)'],
@@ -108,7 +108,7 @@ function parseCafe24(out, grid, h) {
     const name = unEsc(txt(get(row, 'name')));
     if (!name && !txt(get(row, 'orderNo'))) continue;
     const pay = num(get(row, 'pay')), gross = num(get(row, 'gross'));
-    const paid = parseDateText(txt(get(row, 'paidAt')));
+    const paid = dateOf(get(row, 'paidAt'), out.yearRef);
     out.rows.push({
       src: { row: r }, orderNo: txt(get(row, 'orderNo')), itemNo: txt(get(row, 'itemNo')), date: paid,
       route: txt(get(row, 'route')), name, option: unEsc(txt(get(row, 'option'))), qty: num(get(row, 'qty')),
@@ -162,6 +162,9 @@ async function readXlsxFile(out, bytes, ctx) {
       return set.has(sq('보내는사람(지정)')) && (set.has(sq('운임구분')) || set.has(sq('상품상세1')) || set.has(sq('수량(A타입)')));
     });
     if (sample) { found.push({ sh, grid, kind: 'invoice-sample', h: { row: sample[0], names: [], map: {} } }); continue; }
+    // 카페24 주문서를 CSV 대신 XLSX로 저장한 파일(열 이름이 카페24 양식과 같음)
+    const c24 = findHeader(grid, 'cafe24');
+    if (c24) { found.push({ sh, grid, kind: 'cafe24', h: c24 }); continue; }
     const probe = kind => ({ kind, h: findHeader(grid, kind) });
     // 우선순위: 송장 샘플 → 통일 상품명 템플릿 → 공급사 포맷 → 롯데(지정송하인) 포맷
     const t = probe('template');
@@ -184,6 +187,12 @@ async function readXlsxFile(out, bytes, ctx) {
   if (found.some(f => f.kind === 'invoice-sample')) {
     out.kind = 'invoice-sample';
     out.sender = senderFromSample(found.find(f => f.kind === 'invoice-sample'));
+    return out;
+  }
+  if (found.every(f => f.kind === 'cafe24')) {
+    out.kind = 'cafe24';
+    for (const f of found) { const sub = { rows: [] }; parseCafe24(sub, f.grid, f.h); for (const r of sub.rows) { r.src = { sheet: f.sh.name, row: r.src.row }; out.rows.push(r); } }
+    out.rowCount = out.rows.length; out.check = fileCheck(out);
     return out;
   }
   const kinds = new Set(found.map(f => f.kind));
@@ -231,6 +240,7 @@ function parseVendorSheet(out, f) {
   const m = f.h.map, grid = f.grid, kind = f.kind;
   const get = (row, k) => (m[k] === undefined ? null : row.get(m[k]) || null);
   const yearRef = out.yearRef;
+  const headMax = Math.max(0, ...[...(grid.get(f.h.row)?.keys() || [])]);
   for (const [r, row] of [...grid.entries()].sort((a, b) => a[0] - b[0])) {
     if (r <= f.h.row) continue;
     const w = [];
@@ -260,6 +270,11 @@ function parseVendorSheet(out, f) {
       orderNo: idText(get(row, 'orderNo')).text, itemNo: idText(get(row, 'itemNo')).text, note: txt(get(row, 'note')),
       date: dateOf(get(row, 'date'), yearRef), courier: txt(get(row, 'courier')), invoice: idText(get(row, 'invoice')).text, warnings: w,
     };
+    if (kind === 'supply' && !rec.courier && !rec.invoice && headMax) {
+      // 거래처가 송장을 헤더 없는 오른쪽 옆 열에 붙여 보낸 경우(예: 택배사·운송장번호 열은 비어 있고 헤더 밖 L·M열에 값) — 이중 발송 방지용으로 읽고 경고
+      const a = txt(row.get(headMax + 1)), b = idText(row.get(headMax + 2)).text;
+      if (/택배/.test(a) && /^\d{10,14}$/.test(b)) { rec.courier = a; rec.invoice = b; w.push('송장이 헤더 없는 열에 있어 읽음(택배사·운송장번호 열 확인 권장)'); }
+    }
     if (kind === 'supply') {
       const g = txt(get(row, 'gift')), gq = num(get(row, 'giftQty')), ex = txt(get(row, 'extra'));
       if ((g && (gq === null || gq > 0)) || ex) rec.giftOrExtra = [g && `사은품: ${g}`, ex && `추가구성: ${ex}`].filter(Boolean).join(' / ');

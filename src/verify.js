@@ -127,7 +127,7 @@ export async function verifyBundle({ learn, plan, files, bytes, opt = {} }) {
           const v = val(rn, name); o.num[name] = v?.kind === 'number' ? v.num : null;
           if (want != null && !near(o.num[name], want, 0)) add(c4, 'fail', `${ch} ${rn}행 ${name}: 기대 ${want} ≠ 파일 ${v?.text ?? '(없음)'}`, loc);
         }
-        for (const name of ['판매가', '정산가', '단가']) { const v = val(rn, name); o.num[name] = v?.kind === 'number' ? v.num : null; }
+        for (const name of ['판매가', '정산가', '단가', '배송비']) { const v = val(rn, name); o.num[name] = v?.kind === 'number' ? v.num : null; }
         out[ch].push(o);
       });
       // 입력 영역 뒤에 이전 데이터가 남지 않았는지
@@ -207,7 +207,7 @@ export async function verifyBundle({ learn, plan, files, bytes, opt = {} }) {
     }
     const sib = src.orderNo ? ordRows.get(`${fileName}|${src.orderNo}`) : null;
     const multi = sib && sib.length > 1 && !sib.every(r => r.preSplit) && new Set(sib.map(r => r.pay)).size === 1 && src.pay > 0 && sib.every(r => r.gross > 0);
-    const sum = list.reduce((a, x) => a + (x.o.num.판매가 ?? 0), 0);
+    const sum = list.reduce((a, x) => a + (x.o.num.판매가 ?? 0) + (x.o.num.배송비 ?? 0), 0); // 상품금액 + 분리한 배송비 = 결제액
     if (multi) {
       // 품목별 몫은 개당 판매가 이력 또는 상품구매금액 비율로 정해지므로 값 자체를 재계산하지 않고,
       // 한 품목에 주문 전체 금액이 반복되지 않았는지와 주문 전체 합계가 결제액과 같은지를 확인한다.

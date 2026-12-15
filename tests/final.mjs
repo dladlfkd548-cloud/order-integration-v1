@@ -57,6 +57,12 @@ const chk = (R, id) => R.checks.find(c => c.id === id);
 const clean = CLEAN.map(n => P[n]);
 const dClean = await cleanDecisions(clean);
 const base = await round(clean, { decisions: dClean });
+console.log('배송비 분리');
+await t('배송비 분리된 행이 있어도 최종 검증(정산·판매가 대조)이 통과하고 배송비 열이 파일에 기록됨', async () => {
+  const shipRows = base.plan.rows.온라인.filter(r => r.배송비 > 0);
+  ok(shipRows.length > 0, `분리된 행 ${shipRows.length}`);
+  ok(!base.R.checks.some(c => c.status === 'fail'), '실패 검증 없음: ' + base.R.checks.filter(c => c.status === 'fail').map(c => c.id).join(','));
+});
 
 console.log('정상 흐름');
 await t('정상 3채널: 같은 회차 세 파일이 재읽기 대조를 모두 통과', () => {

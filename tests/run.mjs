@@ -93,6 +93,14 @@ await t('줄을 미리 나눈 복수 품목 주문: 마켓 자체 품목 코드�
   eq(pl.holds.length, 0, '보류 없음'); eq(pl.rows.온라인.map(r => [r.상세상품.replace(/^\[[^\]]+\]/, ''), r.수량, r.판매가]), [['블랙', 1, 23900], ['헤이즐넛', 1, 23900]]);
   ok(pl.rows.온라인.every(r => r._notes.some(x => /품목 코드/.test(x))), '근거 기록');
 });
+await t('배송비 분리: 같은 주소 합포 합계 30,000원 이하면 첫 줄 판매가에서 3,000원을 빼 배송비 열로, 초과면 그대로', async () => {
+  const mk = async pay => { const p = await readInput(load('가상_카페24_미리나눔.xlsx'), { yearRef: 2026 }); for (const r of p.rows) r.pay = pay; return buildPlan(learn, [p], { outDate: OUT_DATE }); };
+  const lo = await mk(12000);
+  eq(lo.rows.온라인.map(r => [r.판매가, r.배송비 ?? null]), [[9000, 3000], [12000, null]]);
+  ok(lo.rows.온라인[0]._notes.some(x => /배송비 3000원 분리/.test(x)), '근거 기록');
+  const hi = await mk(23900);
+  eq(hi.rows.온라인.map(r => [r.판매가, r.배송비 ?? null]), [[23900, null], [23900, null]]);
+});
 await t('품목 코드가 줄마다 같으면(카페24 자동 채움) 코드를 쓰지 않고 기존처럼 보류', async () => {
   const p = await readInput(load('가상_카페24_미리나눔.xlsx'), { yearRef: 2026 });
   for (const r of p.rows) { r.itemCode = '블랙'; r.codeDistinct = false; r.preSplit = false; }
@@ -291,6 +299,7 @@ await t('정적 점검: 네트워크 호출/외부 URL/로그 없음', () => {
   const html = fs.readFileSync(path.join(here, '..', 'index.html'), 'utf8'); ok(!/<script[^>]+src="https?:/.test(html) && /connect-src 'none'/.test(html), 'index.html');
 });
 
+const SHIP_RULE = SETTINGS.shipRule; SETTINGS.shipRule = null; // 아래 배분 테스트는 배송비 분리와 무관(배송비 분리는 별도 테스트)
 await t('다품목 주문: 주문 단위 결제액을 품목에 중복 반영하지 않고 상품구매금액 비율로 배분', async () => {
   const src = parsed['가상_카페24.csv'];
   const base = src.rows.find(r => r.name === '유자차');
@@ -326,6 +335,7 @@ await t('다품목 주문 배분 가중치: 발주DB 개당 판매가 이력(최
   const p0 = buildPlan({ ...learn, online: { ...learn.online, unitSales: new Map() } }, [{ ...src, rows }], { outDate: OUT_DATE });
   eq(p0.rows.온라인.filter(r => r.주문고유번호 === 'V-W').map(r => r.판매가), [20000, 20000]);
 });
+SETTINGS.shipRule = SHIP_RULE;
 
 await t('행사가 입력: 구매처·품목 전 행에 개당 × 수량으로 판매가·정산가 적용, 행사명 기록, 미입력 품목은 실결제금액', async () => {
   const src = parsed['가상_카페24.csv'];

@@ -449,7 +449,7 @@ function compBox(x) {
   const slots = state.slots[x.id] ??= (comps.length ? comps : [{}, {}]).map(() => ({ key: '', mult: 1 }));
   const cat = [...catalogFor(x), ...newEntries()];
   const bulk = /벌크/.test(x.item || '');
-  const same = state.plan.holds.filter(y => y.kind === 'row' && y.id !== x.id && y.channel === x.channel && y.item === x.item && (y.option || '') === (x.option || '') && !state.decisions.multi[y.id]);
+  const same = state.plan.holds.filter(y => y.kind === 'row' && y.id !== x.id && !(x.orderNo && y.orderNo === x.orderNo) && y.channel === x.channel && y.item === x.item && (y.option || '') === (x.option || '') && !state.decisions.multi[y.id]);
   const applyAll = state.applySame !== false;
   // 모든 칸을 고르면 자동 적용 → 이 보류는 목록에서 사라지고 '완료' 카드로 옮겨진다
   const apply = () => {

@@ -28,7 +28,7 @@ const ALIAS = {
     paidAt: ['결제일시(입금확인일)', '주문일시'], route: ['주문경로'], name: ['상품명(한국어쇼핑몰)', '주문상품명', '상품명'],
     option: ['상품옵션', '옵션+판매가'], qty: ['수량'], gross: ['상품구매금액'], pay: ['총실결제금액(최초정보)(krw)', '품목별결제금액'],
     buyer: ['주문자명'], buyerPhone: ['주문자휴대전화'], recipient: ['수령인'], phone: ['수령인휴대전화'],
-    zip: ['수령인우편번호'], addr: ['수령인주소(전체)'], memo: ['배송메시지'], orderNo: ['주문번호'], itemNo: ['품목별주문번호'],
+    zip: ['수령인우편번호'], addr: ['수령인주소(전체)'], memo: ['배송메시지'], orderNo: ['주문번호'], itemNo: ['품목별주문번호'], itemCode: ['마켓자체품목코드'],
   },
   supply: {
     date: ['발주서업로드일자', '주문일'], name: ['상품명', '품명'], option: ['고객선택옵션', '상품옵션(확인필수)', '옵션', '옵션명'], qty: ['주문수량', '구매수량'],
@@ -114,11 +114,28 @@ function parseCafe24(out, grid, h) {
       route: txt(get(row, 'route')), name, option: unEsc(txt(get(row, 'option'))), qty: num(get(row, 'qty')),
       gross, pay, buyer: txt(get(row, 'buyer')), buyerPhone: txt(get(row, 'buyerPhone')),
       recipient: txt(get(row, 'recipient')), phone: txt(get(row, 'phone')), zip: normZip(txt(get(row, 'zip')), w), addr: txt(get(row, 'addr')),
-      memo: txt(get(row, 'memo')), warnings: w,
+      memo: txt(get(row, 'memo')), itemCode: unEsc(txt(get(row, 'itemCode'))), warnings: w,
     });
   }
+  markPreSplit(out.rows);
   out.rowCount = out.rows.length;
   out.check = fileCheck(out);
+}
+// 담당자가 세트·복수 품목 주문을 구성품별 줄로 미리 나눠 '마켓 자체 품목 코드'에 품목을 적어 둔 주문을 표시한다.
+//  codeDistinct: 같은 주문의 2줄 이상이 서로 다른 품목 코드를 가짐(코드가 줄마다 다름)
+//  preSplit: 그중 상품명·옵션이 같은 줄이 코드만 다르게 반복된 경우(결제금액도 줄마다 나눠 적힌 것으로 본다)
+function markPreSplit(rows) {
+  const g = new Map();
+  for (const r of rows) if (r.orderNo) (g.get(r.orderNo) || g.set(r.orderNo, []).get(r.orderNo)).push(r);
+  for (const list of g.values()) {
+    if (list.length < 2) continue;
+    const codes = list.map(r => squash(r.itemCode));
+    if (codes.some(c => !c) || new Set(codes).size !== list.length) continue;
+    for (const r of list) r.codeDistinct = true;
+    const sig = r => `${squash(r.name)}|${squash(r.option)}`, cnt = new Map();
+    for (const r of list) cnt.set(sig(r), (cnt.get(sig(r)) || 0) + 1);
+    for (const r of list) if (cnt.get(sig(r)) > 1) r.preSplit = true;
+  }
 }
 const normZip = (t, warns) => {
   if (/^\d{4}$/.test(t)) { warns.push('우편번호 4자리 → 앞자리 0 보정(확인 권장)'); return '0' + t; }

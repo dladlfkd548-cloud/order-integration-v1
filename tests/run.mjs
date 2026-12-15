@@ -86,6 +86,19 @@ await t('카페24 주문서를 XLSX로 저장한 파일도 카페24로 인식(�
   const p = await readInput({ name: path.basename(f), bytes: new Uint8Array(fs.readFileSync(path.join(here, '..', f))) }, { yearRef: 2026 });
   eq(p.kind, 'cafe24'); eq(p.rows.length, 1); eq([p.rows[0].qty, p.rows[0].zip, p.rows[0].route], [1, '01234', '스마트스토어']); ok(p.rows[0].date > 40000, '결제일 읽음');
 });
+await t('줄을 미리 나눈 복수 품목 주문: 마켓 자체 품목 코드로 확정(보류 없음), 줄별 결제금액을 다시 나누지 않음', async () => {
+  const p = await readInput(load('가상_카페24_미리나눔.xlsx'), { yearRef: 2026 });
+  eq(p.rows.map(r => [r.itemCode, r.codeDistinct, r.preSplit]), [['블랙', true, true], ['헤이즐넛', true, true]]);
+  const pl = buildPlan(learn, [p], { outDate: OUT_DATE });
+  eq(pl.holds.length, 0, '보류 없음'); eq(pl.rows.온라인.map(r => [r.상세상품.replace(/^\[[^\]]+\]/, ''), r.수량, r.판매가]), [['블랙', 1, 23900], ['헤이즐넛', 1, 23900]]);
+  ok(pl.rows.온라인.every(r => r._notes.some(x => /품목 코드/.test(x))), '근거 기록');
+});
+await t('품목 코드가 줄마다 같으면(카페24 자동 채움) 코드를 쓰지 않고 기존처럼 보류', async () => {
+  const p = await readInput(load('가상_카페24_미리나눔.xlsx'), { yearRef: 2026 });
+  for (const r of p.rows) { r.itemCode = '블랙'; r.codeDistinct = false; r.preSplit = false; }
+  const pl = buildPlan(learn, [p], { outDate: OUT_DATE });
+  eq(pl.holds.length, 2, '보류 2건');
+});
 await t('파일 점검: 깨끗한 파일은 통과, 문제 파일은 빠진 행·중복·수량 이상을 행 번호로 알림', async () => {
   const rd = async f => readInput({ name: path.basename(f), bytes: new Uint8Array(fs.readFileSync(path.join(here, '..', f))) }, { yearRef: 2026 });
   const ok1 = await rd('examples/가상미드밀_발주서_261209.xlsx'); eq(ok1.check.items.length, 0, '정상 파일은 지적 없음'); eq(ok1.check.read, 3);

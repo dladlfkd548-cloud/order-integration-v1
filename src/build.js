@@ -3,7 +3,7 @@ import { MAX_EXTEND } from './extend.js';
 import { squash, fromSerial, mode } from './util.js';
 import { multiReady, lookupEntry } from './newitems.js';
 import { promoList, promoActive } from './fixes.js';
-import { buildIndex, resolveItem } from './match.js';
+import { buildIndex, resolveItem, features } from './match.js';
 import { identifyVendor, channelOf } from './parse.js';
 import { weekFor, CHANNELS } from './learn.js';
 import { SETTINGS } from './settings.js';
@@ -97,7 +97,7 @@ export function buildPlan(learn, files, opt) {
     }
     st.held++;
     return hold({ id, file: f.name, fileHash: f.hash, src: r.src, channel: ch,
-      item: r.name, option: r.option, qty: r.qty, reason, kind: 'row', ...extra }, out.holds);
+      item: r.name, option: r.option, qty: r.qty, orderNo: r.orderNo, reason, kind: 'row', ...extra }, out.holds);
   }
   function noteOrder(no, f) {
     if (!no) return;
@@ -123,6 +123,15 @@ export function buildPlan(learn, files, opt) {
       const e = [...(fallback?.catalog.values() || [])].find(x => x.sans === res.suggest.sans);
       if (e) return { ok: true, lines: [{ entry: e, mult: 1 }], notes: ['제안 승인'] };
     }
+    // 담당자가 구성품별로 줄을 나눠 '마켓 자체 품목 코드'에 품목을 적어 둔 행: 자동으로는 세트·복수 품목이라 보류되지만
+    // 코드가 학습된 품목 하나로 확정되고 그 품목이 이 줄의 상품명·옵션에 있는 구성품이면 코드를 따른다.
+    if (!res.ok && r.codeDistinct && r.itemCode) {
+      const c = resolveItem({ name: r.itemCode, option: '' }, index, fallback);
+      if (c.ok && c.lines.length === 1) {
+        const coreOf = features(r.itemCode).cores[0], rowCores = features(`${r.name} ${r.option}`).cores;
+        if (coreOf && rowCores.includes(coreOf)) return { ok: true, lines: c.lines, notes: [`품목 코드 '${r.itemCode}' 기준(줄을 미리 나눈 주문)`], viaCode: true };
+      }
+    }
     return res;
   }
 
@@ -146,6 +155,7 @@ export function buildPlan(learn, files, opt) {
     };
     for (const list of g.values()) {
       if (list.length < 2) continue;
+      if (list.every(r => r.preSplit)) continue; // 줄마다 결제금액이 이미 나눠 적힌 주문은 다시 나누지 않는다
       const pay = list[0].pay;
       if (new Set(list.map(r => r.pay)).size !== 1 || !(pay > 0)) continue;
       let w = list.map(histWeight), how = '개당 판매가 이력';

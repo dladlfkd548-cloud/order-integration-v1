@@ -290,6 +290,20 @@ await t('매칭: 헤이즐럿→헤이즐넛, 디카페인 유산균 10개입→
   eq([d.lines[0].entry.sans, d.notes.length], ['디카페인10개입', 1]);
   const c = resolveItem({ name: '카라멜 마키아또 25개입' }, idx); ok(!c.ok && /카라멜/.test(c.reason), c.reason);
 });
+await t('매칭: 블랙 60개 표기 = 블랙 30개입 × 2박스(주문 1건→수량 2, 2건→수량 4), 규칙에 없는 개수·품목은 보류 유지', () => {
+  const idx = buildIndex(learn.online.entries);
+  const name = '코엔에프 카페포션 아메리카노 블랙 액상캡슐 포션커피 18ml, 60개';
+  const r = resolveItem({ name }, idx);
+  ok(r.ok, r.reason);
+  eq([r.lines.length, r.lines[0].entry.units, r.lines[0].mult], [1, 30, 2]);
+  eq([1, 2].map(q => q * r.lines[0].mult), [2, 4]);
+  ok(r.notes.some(n => /입수 환산\(30개입 2박스 구성\)/.test(n)), '비고');
+  ok(!resolveItem({ name: name.replace('블랙', '헤이즐넛') }, idx).ok, '규칙 없는 품목');
+  ok(!resolveItem({ name: name.replace('60개', '90개') }, idx).ok, '규칙 없는 개수');
+  eq(resolveItem({ name, unitsHint: 30 }, idx).lines[0].mult, 1, '파일 입수 열이 30이면 환산 없이 기존대로 30개입 1박스');
+  const saved = SETTINGS.packRules; SETTINGS.packRules = [];
+  try { ok(!resolveItem({ name }, idx).ok, '규칙 제거 시 보류'); } finally { SETTINGS.packRules = saved; }
+});
 await t('매칭: 사은품·세트·복수 품목·벌크 수량 미상은 보류', () => {
   const idx = buildIndex(learn.online.entries);
   for (const n of ['블랙 30개입 사은품 증정', '블랙+헤이즐넛 세트', '블랙 헤이즐넛 30개입', '벌크 블랙']) ok(!resolveItem({ name: n }, idx).ok, n);

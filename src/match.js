@@ -2,6 +2,7 @@
 // 정확히 하나로 확정될 때만 변환하고, 세트·사은품·복수 품목·입수 충돌은 보류한다. 없는 태그·품목은 만들지 않는다.
 import { squash } from './util.js';
 import { stripTag } from './learn.js';
+import { SETTINGS } from './settings.js';
 
 const clean = s => String(s ?? '').replace(/\\([\[\]~()])/g, '$1');
 
@@ -122,7 +123,16 @@ export function resolveItem(q, index, fallbackIndex) {
     if (boxN.length === 1) pick = boxN[0];
     else if (bulkN.length === 1 && !boxN.length) pick = bulkN[0];
     else if (N === 1 && boxes.length === 1) pick = boxes[0];
-    else if (!boxN.length) return withSuggest({ ok: false, reason: `${core} ${N}개입에 해당하는 상세상품이 학습 목록에 없음` }, fallbackIndex, core, N, false);
+    else if (!boxN.length) {
+      // 입수 환산 규칙(설정): N개 표기 = base개입 × (N/base) 박스. 파일의 입수 열(unitsHint)이 있으면 N과 같을 때만 적용.
+      const pr = (SETTINGS.packRules || []).find(x => x.core === core && x.count === N && (!q.unitsHint || q.unitsHint === N));
+      const base = pr ? boxes.filter(e => e.units === pr.base) : [];
+      if (pr && base.length === 1) {
+        const m = pr.count / pr.base;
+        return { ok: true, lines: [{ entry: base[0], mult: m }], notes: [...notes, `입수 환산(${pr.why}): ${N}개 = ${pr.base}개입 × ${m}박스, 주문수량 × ${m}`] };
+      }
+      return withSuggest({ ok: false, reason: `${core} ${N}개입에 해당하는 상세상품이 학습 목록에 없음` }, fallbackIndex, core, N, false);
+    }
   } else if (boxes.length === 1) {
     pick = boxes[0];
   } else if (boxes.length > 1) {
